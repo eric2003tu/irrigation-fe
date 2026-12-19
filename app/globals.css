@@ -1,0 +1,103 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f1f4ee, #0b120e);
+  --panel: light-dark(#ffffff, #131d17);
+  --panel-2: light-dark(#f6f8f4, #18241d);
+  --ink: light-dark(#14201a, #e8efea);
+  --muted: light-dark(#59675f, #9aab9f);
+  --line: light-dark(#e1e6dd, #24332a);
+  --grid: light-dark(#ebeee8, #223028);
+  --axis: light-dark(#c2c8c0, #48564d);
+  --nav: light-dark(#123222, #09180f);
+  --nav-ink: #ebf5ee;
+  --nav-muted: #a3c4ae;
+  --nav-active: #24543a;
+  --action: light-dark(#1c6dd0, #3d90ec);
+  --action-ink: #ffffff;
+  /* one colour per sensor, the same everywhere */
+  --soil: light-dark(#257de0, #338ced);
+  --temp: light-dark(#f47230, #e76624);
+  --hum: light-dark(#00b894, #00a888);
+  --light: light-dark(#f2a600, #d28e05);
+  --tank: light-dark(#6a4ce2, #9887ef);
+  --forecast: light-dark(#ee7fac, #e24d8b);
+  /* correlation: opposite, none, together */
+  --corr-neg: light-dark(#dc3c3d, #d24b4c);
+  --corr-mid: light-dark(#efefef, #2c3a32);
+  --corr-pos: light-dark(#2370cd, #2f7fd8);
+  /* status: always with an icon and words */
+  --good: #0aac23;
+  --warning: #fbb315;
+  --serious: #f18a59;
+  --critical: #dc3c3d;
+  --good-ink: light-dark(#006c10, #53c556);
+  --warning-ink: light-dark(#7a5200, #f5c451);
+  --serious-ink: light-dark(#a3461b, #f5a27c);
+  --critical-ink: light-dark(#b02223, #f28485);
+}
+
+@theme inline {
+  --font-sans: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-nav: var(--nav);
+  --color-nav-ink: var(--nav-ink);
+  --color-nav-muted: var(--nav-muted);
+  --color-nav-active: var(--nav-active);
+  --color-action: var(--action);
+  --color-action-ink: var(--action-ink);
+  --color-soil: var(--soil);
+  --color-temp: var(--temp);
+  --color-hum: var(--hum);
+  --color-light: var(--light);
+  --color-tank: var(--tank);
+  --color-forecast: var(--forecast);
+  --color-good: var(--good);
+  --color-warning: var(--warning);
+  --color-serious: var(--serious);
+  --color-critical: var(--critical);
+  --color-good-ink: var(--good-ink);
+  --color-warning-ink: var(--warning-ink);
+  --color-serious-ink: var(--serious-ink);
+  --color-critical-ink: var(--critical-ink);
+}
+
+* { min-width: 0; }
+html { background: var(--bg); }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 16px; line-height: 1.5; overflow-x: clip; }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+/* Water drops under the drip line while the pump runs */
+@keyframes drip {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(24px); opacity: 0; }
+}
+.drop { animation: drip 1.1s ease-in infinite; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+.flow { animation: flow 0.8s linear infinite; }
+@keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(2.2); opacity: 0; } }
+.pulse { animation: pulse-ring 1.6s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@media (prefers-reduced-motion: reduce) {
+  .drop, .flow, .pulse { animation: none; }
+  .drop { opacity: 1; }
+}
+
+.recharts-surface { overflow: visible; }
+
+/* Tables become label/value rows on phones */
+@media (max-width: 640px) {
+  table.stack thead { display: none; }
+  table.stack tr { display: grid; padding-block: 10px; border-bottom: 1px solid var(--line); }
+  table.stack td { display: flow-root; border: 0; padding: 3px 0 3px 9em; text-align: start; }
+  table.stack td::before { content: attr(data-l); float: inline-start; width: 8.5em; margin-inline-start: -9em; color: var(--muted); }
+  table.stack td:empty { display: none; }
+}
