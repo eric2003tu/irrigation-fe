@@ -40,7 +40,8 @@ to `.env.local` and restart:
 | Page | What it shows |
 |---|---|
 | Overview | One card per sensor, the field, pump buttons, the connection from sensor to dashboard, the last 24 hours |
-| History | Every reading exactly as the ESP32 sent it, as charts, table or CSV file. Over 7 and 30 days the lines use one real reading per step |
+| History | Every reading exactly as the ESP32 sent it. **One graph**: every sensor on one time axis, each line on its own range (drag to zoom, point at it for the values and raw numbers of that moment). **One per sensor**: a chart each. **Table**: values, or values and raw numbers. **Download CSV**: every reading with time (local and UTC), and per sensor its value and raw number, with the sensor id in the column name. Over 7 and 30 days the lines use one real reading per step |
+| Sensors | One card per sensor: its id, model and pin; a graph of its readings over 10 minutes, 1 hour or 24 hours with low, high, average and spread; the newest raw number worked through the formula and checked against the value the ESP32 sent; and a graph of its calibration line with the reference points. On top: how many readings are stored with sensor ids and raw numbers (goal 10,000), the time between readings and how long the rest takes |
 | Watering | Every pump run: when, how long, why it stopped, and how much the soil rose |
 | Insights | The soil forecast against the measurement, and how the sensors move together |
 | Alerts | Open and solved problems |
@@ -50,7 +51,7 @@ to `.env.local` and restart:
 
 - **The backend is offline:** the pages stay exactly the same and every value shows 0. The buttons are locked.
   The dashboard tries again every few seconds and fills in the values by itself. Only the Settings page keeps
-  the last known limits, because those are your choices and not measurements.
+  the last known limits, and the Sensors page the last known sensor descriptions, because those are not measurements.
 - **Only the ESP32 is offline:** the last values stay, with their age, and the title says "ESP32 offline".
 - **No device yet:** the dashboard shows zeros and waits. The first reading makes the device appear.
 
@@ -64,10 +65,13 @@ because the soil or tank sensor is not calibrated yet. The units are in `lib/sen
 app/                  one folder per page
 app/api/[...path]/    passes requests on to the NestJS API and adds the key
 components/           cards, charts, field picture, pump control
+components/all-sensors-chart.tsx   the one graph with every sensor
+components/calibration-chart.tsx   the calibration line of one sensor
+lib/conversion.ts     the conversions of the ESP32, done again to check its values
 lib/api.ts            types and requests
 lib/device.tsx        selected device, and whether the backend answers
 lib/live.tsx          live updates (Socket.IO)
 lib/hooks.ts          data for the pages, zeros without the backend
-lib/sensors.ts        name, unit and decimals of every sensor
+lib/sensors.ts        name, unit, decimals, raw column and range of every sensor
 proxy.ts              optional password
 ```
