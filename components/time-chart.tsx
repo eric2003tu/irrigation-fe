@@ -19,6 +19,8 @@ type Props = {
   from: number;
   to: number;
   domain?: [number | 'auto', number | 'auto'];
+  /** Values on the y-axis; without them the chart picks whole numbers */
+  yTicks?: number[];
   thresholds?: Threshold[];
   dots?: { points: Point[]; name: string; color: string };
   events?: number[];
@@ -40,7 +42,7 @@ export function useWidth() {
 }
 
 /** One measure over time: a thin line with gaps where data is missing, and limits as dashed lines. */
-export function TimeChart({ data, name, color, unit, digits = 1, from, to, domain = ['auto', 'auto'], thresholds = [], dots, events = [], height = 220, syncId }: Props) {
+export function TimeChart({ data, name, color, unit, digits = 1, from, to, domain = ['auto', 'auto'], yTicks, thresholds = [], dots, events = [], height = 220, syncId }: Props) {
   const [ref, width] = useWidth();
   const { ticks, daily } = timeTicks(from, to, Math.max(2, Math.floor(width / 95)));
   return (
@@ -49,7 +51,8 @@ export function TimeChart({ data, name, color, unit, digits = 1, from, to, domai
         <ComposedChart width={width} height={height} data={data} syncId={syncId} syncMethod="value" margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
           <XAxis dataKey="t" type="number" domain={[from, to]} ticks={ticks} tickFormatter={(t) => (daily ? day(t) : time(t))} tick={TICK} axisLine={{ stroke: 'var(--axis)' }} tickLine={false} allowDataOverflow />
-          <YAxis domain={domain} width={44} tick={TICK} tickLine={false} axisLine={false} tickFormatter={(v) => num(v)} allowDecimals={false} />
+          <YAxis domain={domain} ticks={yTicks} width={44} tick={TICK} tickLine={false} axisLine={false}
+            tickFormatter={(v) => (yTicks ? String(+Number(v).toFixed(2)) : num(v))} allowDecimals={!!yTicks} />
           {events.map((t) => (
             <ReferenceLine key={t} x={t} stroke={color} strokeOpacity={0.4} ifOverflow="hidden" />
           ))}
@@ -73,6 +76,7 @@ export function TimeChart({ data, name, color, unit, digits = 1, from, to, domai
                       <span className="text-muted">{p.name}</span>
                     </p>
                   ))}
+                  {row.raw != null && <p className="text-muted tnum">Raw number {row.raw}</p>}
                   {row.fault && <p className="text-serious-ink">Sensor fault</p>}
                 </div>
               );
