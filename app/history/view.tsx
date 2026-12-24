@@ -1,13 +1,14 @@
 'use client';
 import { Download } from 'lucide-react';
 import { useState } from 'react';
+import { AllSensorsChart } from '@/components/all-sensors-chart';
 import { SoilChart } from '@/components/soil-chart';
 import { TimeChart } from '@/components/time-chart';
 import { Button, Card, Key, PageHeader, Segmented } from '@/components/ui';
 import { useDevice } from '@/lib/device';
 import { duration, num, stamp } from '@/lib/format';
-import { RANGES, loadReadings, useConfig, useHistory, useReadings, type RangeId } from '@/lib/hooks';
-import { SENSOR, SENSOR_KEYS, type SensorKey } from '@/lib/sensors';
+import { RANGES, loadReadings, useConfig, useHistory, useReadings, useSensors, type RangeId } from '@/lib/hooks';
+import { SENSOR, SENSOR_KEYS, sensorIds, type SensorKey } from '@/lib/sensors';
 import { downloadCsv, toPoints } from '@/lib/series';
 
 const DOMAIN: Record<SensorKey, [number | 'auto', number | 'auto']> = {
@@ -15,8 +16,10 @@ const DOMAIN: Record<SensorKey, [number | 'auto', number | 'auto']> = {
 };
 
 /** The readings one by one, as the ESP32 sent them. */
-function ReadingsTable({ from, total }: { from: string; total: number }) {
+function ReadingsTable({ from, total, ids }: { from: string; total: number; ids: Record<SensorKey, string | undefined> }) {
   const [limit, setLimit] = useState(200);
+  const [cols, setCols] = useState<'values' | 'raw'>('values');
+  const raw = cols === 'raw';
   const data = useReadings(from, limit);
   // Without the backend the table keeps its size, filled with zeros
   const [size, setSize] = useState(10);
@@ -24,13 +27,19 @@ function ReadingsTable({ from, total }: { from: string; total: number }) {
   const rows = data?.slice().reverse();
 
   return (
-    <Card title={rows ? `${total} ${total === 1 ? 'reading' : 'readings'}, newest first` : '0 readings'}>
+    <Card
+      title={rows ? `${total} ${total === 1 ? 'reading' : 'readings'}, newest first` : '0 readings'}
+      action={<Segmented label="Columns" value={cols} onChange={setCols} options={[{ id: 'values', label: 'Values' }, { id: 'raw', label: 'Values and raw numbers' }]} />}
+    >
       <div className="max-h-[70vh] overflow-auto">
-        <table className="w-[max(100%,900px)] table-fixed text-[15px] tnum [&_td]:whitespace-nowrap [&_td]:border-b [&_td]:border-line [&_td]:px-1.5 [&_td]:py-2 [&_td]:text-right [&_th]:px-1.5 [&_th]:py-2 [&_th]:text-right [&_th]:align-bottom [&_th]:text-sm [&_th]:font-medium [&_th]:text-muted">
+        <table className={`${raw ? 'w-[max(100%,1350px)]' : 'w-[max(100%,900px)]'} table-fixed text-[15px] tnum [&_td]:whitespace-nowrap [&_td]:border-b [&_td]:border-line [&_td]:px-1.5 [&_td]:py-2 [&_td]:text-right [&_th]:px-1.5 [&_th]:py-2 [&_th]:text-right [&_th]:align-bottom [&_th]:text-sm [&_th]:font-medium [&_th]:text-muted`}>
           <thead className="sticky top-0 bg-panel">
             <tr>
               <th className="w-40 !text-left">Time</th>
-              {SENSOR_KEYS.map((k) => <th key={k}>{SENSOR[k].label} ({SENSOR[k].unit})</th>)}
+              {SENSOR_KEYS.map((k) => [
+                <th key={k} title={ids[k]}>{SENSOR[k].label} ({SENSOR[k].unit})</th>,
+                raw && <th key={`${k}-raw`} title={ids[k]} className="!text-muted/80">raw {ids[k] ?? ''}</th>,
+              ])}
               <th className="w-15">Pump</th><th className="w-32 !text-left">State</th><th>Soil sensor fault</th>
             </tr>
           </thead>
@@ -38,7 +47,10 @@ function ReadingsTable({ from, total }: { from: string; total: number }) {
             {rows?.map((r) => (
               <tr key={r.id}>
                 <td className="!text-left">{stamp(r.ts)}</td>
-                {SENSOR_KEYS.map((k) => <td key={k}>{num(r[k], SENSOR[k].digits)}</td>)}
+                {SENSOR_KEYS.map((k) => [
+                  <td key={k}>{num(r[k], SENSOR[k].digits)}</td>,
+                  raw && <td key={`${k}-raw`} className="text-muted">{num(r[SENSOR[k].raw])}</td>,
+                ])}
                 <td>{r.pumpOn ? 'ON' : 'OFF'}</td>
                 <td className="!text-left">{r.state ?? '--'}</td>
                 <td className={r.sensorFault ? 'text-serious-ink' : undefined}>{r.sensorFault ? 'Yes' : 'No'}</td>
@@ -47,7 +59,10 @@ function ReadingsTable({ from, total }: { from: string; total: number }) {
             {!rows && Array.from({ length: size }, (_, i) => (
               <tr key={i} className="text-muted">
                 <td className="!text-left">--</td>
-                {SENSOR_KEYS.map((k) => <td key={k}>{num(0, SENSOR[k].digits)}</td>)}
+                {SENSOR_KEYS.map((k) => [
+                  <td key={k}>{num(0, SENSOR[k].digits)}</td>,
+                  raw && <td key={`${k}-raw`}>0</td>,
+                ])}
                 <td>OFF</td><td className="!text-left">--</td><td>--</td>
               </tr>
             ))}
@@ -64,21 +79,29 @@ function ReadingsTable({ from, total }: { from: string; total: number }) {
 export default function HistoryView() {
   const { deviceId } = useDevice();
   const [range, setRange] = useState<RangeId>('24h');
-  const [view, setView] = useState<'charts' | 'table'>('charts');
+  const [view, setView] = useState<'all' | 'charts' | 'table'>('all');
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const config = useConfig();
   const history = useHistory(range);
   const { from, rows, gapMs, live, total, step_sec } = history;
+  const ids = sensorIds(useSensors());
+  const tag = (k: SensorKey) => (ids[k] ? ` [${ids[k]}]` : '');
 
   const exportCsv = async () => {
     setLoading(true);
     setFailed(false);
     try {
       const all = await loadReadings(deviceId!, from);
+      // One row per reading: every sensor's value and raw number under its id, with the one time they share
       downloadCsv(`${deviceId}-${range}.csv`, all.map((r) => ({
+        Reading: r.id,
         Time: stamp(r.ts),
-        ...Object.fromEntries(SENSOR_KEYS.map((k) => [`${SENSOR[k].label} (${SENSOR[k].unit})`, r[k] == null ? null : num(r[k], SENSOR[k].digits)])),
+        'Time (UTC)': r.ts,
+        ...Object.fromEntries(SENSOR_KEYS.flatMap((k) => [
+          [`${SENSOR[k].label} (${SENSOR[k].unit})${tag(k)}`, r[k] == null ? null : num(r[k], SENSOR[k].digits)],
+          [`${SENSOR[k].label} raw (${SENSOR[k].rawUnit})${tag(k)}`, r[SENSOR[k].raw]],
+        ])),
         Pump: r.pumpOn ? 'ON' : 'OFF',
         State: r.state,
         'Soil sensor fault': r.sensorFault ? 'Yes' : 'No',
@@ -99,11 +122,15 @@ export default function HistoryView() {
       <PageHeader title="History" sub={sub} />
       <div className="flex flex-wrap items-center gap-2">
         <Segmented label="Time range" value={range} options={RANGES} onChange={setRange} />
-        <Segmented label="View" value={view} onChange={setView} options={[{ id: 'charts', label: 'Charts' }, { id: 'table', label: 'Table' }]} />
+        <Segmented label="View" value={view} onChange={setView} options={[{ id: 'all', label: 'One graph' }, { id: 'charts', label: 'One per sensor' }, { id: 'table', label: 'Table' }]} />
         <Button onClick={exportCsv} busy={loading} disabled={!live || !total} className="sm:ml-auto">{!loading && <Download className="size-4" aria-hidden />}Download CSV</Button>
       </div>
 
-      {view === 'table' ? <ReadingsTable from={from} total={total} /> : SENSOR_KEYS.map((k) => {
+      {view === 'all' && (
+        <AllSensorsChart rows={rows} from={new Date(from).getTime()} to={Date.now()} gapMs={gapMs} live={live} stepSec={step_sec} ids={ids} />
+      )}
+      {view === 'table' && <ReadingsTable from={from} total={total} ids={ids} />}
+      {view === 'charts' && SENSOR_KEYS.map((k) => {
         const { label, unit, digits, color } = SENSOR[k];
         const { min, avg, max } = history.stats[k];
         return (
