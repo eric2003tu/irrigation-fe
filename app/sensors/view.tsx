@@ -11,6 +11,7 @@ import { agrees, modelOf } from '@/lib/conversion';
 import { useDevice, type Link } from '@/lib/device';
 import { ago, duration, num, stamp } from '@/lib/format';
 import { useHistory, useLatest, useNow, useSensors, useSummary } from '@/lib/hooks';
+import { useFresh, useRecent } from '@/lib/stream';
 import { SENSOR, SENSOR_KEYS, type SensorKey } from '@/lib/sensors';
 import { niceScale, type Point } from '@/lib/series';
 
@@ -41,23 +42,37 @@ const CAL_LABEL: Record<string, string> = {
   raw_at_reference: 'Raw at that moment',
   m: 'Slope m (GL5528 datasheet)',
   b: 'b (moved to match the reference)',
+  // Names of firmware v9
+  offset: 'Offset added to every value',
+  raw_dry: 'Raw in dry air = 0 %',
+  raw_wet: 'Raw in water up to its line = 100 %',
+  raw_empty: 'Raw with the probe dry = 0 %',
+  raw_full: 'Raw with the traces in water = 100 %',
+  B: 'B (GL5528 datasheet)',
 };
 const ORDER = Object.keys(CAL_LABEL);
 // Said by the labels above already
-const SKIP = new Set(['method', 'source', 'dry_ref', 'wet_ref', 'empty_ref', 'full_ref', 'dry_ref_pct', 'wet_ref_pct', 'empty_ref_pct', 'full_ref_pct']);
+const SKIP = new Set(['method', 'source', 'reference', 'dry_ref', 'wet_ref', 'empty_ref', 'full_ref', 'dry_ref_pct', 'wet_ref_pct', 'empty_ref_pct', 'full_ref_pct']);
 
 function References({ calibration }: { calibration: SensorInfo['calibration'] }) {
   const entries = Object.entries(calibration ?? {})
     .filter(([k]) => !SKIP.has(k))
     .sort(([a], [b]) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
-  if (!entries.length) return <p className="text-[15px] text-muted">--</p>;
+  // Firmware v9 says in words what the calibration rests on
+  const reference = calibration?.reference;
+  if (!entries.length && !reference) return <p className="text-[15px] text-muted">--</p>;
   return (
-    <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[15px]">
-      {entries.map(([k, v]) => [
-        <dt key={k} className="text-muted">{CAL_LABEL[k] ?? k}</dt>,
-        <dd key={`${k}-v`} className="text-right font-semibold tnum">{v ?? '--'}</dd>,
-      ])}
-    </dl>
+    <>
+      {entries.length > 0 && (
+        <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[15px]">
+          {entries.map(([k, v]) => [
+            <dt key={k} className="text-muted">{CAL_LABEL[k] ?? k}</dt>,
+            <dd key={`${k}-v`} className="text-right font-semibold tnum">{v ?? '--'}</dd>,
+          ])}
+        </dl>
+      )}
+      {reference != null && <p className="mt-2 text-[15px]"><span className="text-muted">Reference: </span>{reference}</p>}
+    </>
   );
 }
 
@@ -244,17 +259,24 @@ function since(rows: SeriesPoint[], from: number) {
 }
 
 export default function SensorsView() {
-  const { link, device } = useDevice();
+  const { link } = useDevice();
   const list = useSensors();
   const { summary, live } = useSummary();
   const { reading, live: hasReading } = useLatest();
   const history = useHistory('24h');
+  const recent = useRecent();
+  const fresh = useFresh();
   const now = useNow(5_000);
   const [periodId, setPeriodId] = useState<PeriodId>('10m');
   const byKind = (k: SensorKey) => list?.find((s) => s.kind === SENSOR[k].kind);
 
-  // Every reading of the last 24 hours, kept up to date by the live updates
-  const rows = history.live ? history.rows : [];
+  // Every reading of the last 24 hours, and the ones the stream brought since (every second)
+  const rows = useMemo(() => {
+    if (!history.live) return [];
+    const last = history.rows[history.rows.length - 1]?.ts ?? '';
+    const newer = recent.filter((r) => r.ts > last);
+    return newer.length ? [...history.rows, ...newer] : history.rows;
+  }, [history.live, history.rows, recent]);
   const end = Math.max(now, rows.length ? new Date(rows[rows.length - 1].ts).getTime() : 0);
   const p = PERIODS.find((x) => x.id === periodId)!;
   const inPeriod = useMemo(() => since(rows, end - p.ms), [rows, end, p.ms]);
@@ -271,7 +293,11 @@ export default function SensorsView() {
   const span = withRawRows.length > 1 ? (new Date(withRawRows.at(-1)!.ts).getTime() - new Date(withRawRows[0].ts).getTime()) / 1000 : 0;
   const rate = span > 0 ? (withRawRows.length - 1) / span : 0;
 
-  const { total, with_raw: withRaw } = summary;
+  // The counts come every 15 s; the readings the stream brought since are added, so both move every second
+  const sinceSummary = summary.last_ts ? recent.filter((r) => r.ts > summary.last_ts!) : [];
+  const total = summary.total + sinceSummary.length;
+  const newestTs = sinceSummary.length ? sinceSummary[sinceSummary.length - 1].ts : summary.last_ts;
+  const { with_raw: withRaw } = summary;
   const left = Math.max(0, GOAL - withRaw.total);
   const eta = left && rate ? left / rate : null;
 
@@ -300,14 +326,14 @@ export default function SensorsView() {
           )} />
         <StatCard icon={Timer} color="var(--action)" label="Time between readings" value={every != null ? every.toFixed(1) : link === 'down' ? '0.0' : '--'} unit="s"
           footer={`${last10.length} readings in the last 10 min`} />
-        <StatCard icon={Clock} color="var(--action)" label="Newest reading" value={summary.last_ts ? stamp(summary.last_ts).slice(11) : '--'}
-          footer={summary.last_ts ? `${stamp(summary.last_ts).slice(0, 10)} · ${ago(summary.last_ts, now)}` : '--'} />
+        <StatCard icon={Clock} color="var(--action)" label="Newest reading" value={newestTs ? stamp(newestTs).slice(11) : '--'}
+          footer={newestTs ? `${stamp(newestTs).slice(0, 10)} · ${ago(newestTs, now)}` : '--'} />
       </div>
 
       <KeepHeight>
         <div className="grid gap-4 lg:gap-5">
           {SENSOR_KEYS.map((k) => (
-            <SensorCard key={k} k={k} info={byKind(k)} reading={reading} hasReading={hasReading} online={!!device?.online} link={link} now={now} period={period} />
+            <SensorCard key={k} k={k} info={byKind(k)} reading={reading} hasReading={hasReading} online={fresh} link={link} now={now} period={period} />
           ))}
         </div>
       </KeepHeight>
