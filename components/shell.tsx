@@ -3,9 +3,9 @@ import { Bell, Cpu, Droplets, Gauge, LineChart, Settings, Sparkles } from 'lucid
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useDevice } from '@/lib/device';
-import { useLive } from '@/lib/live';
-import { ago } from '@/lib/format';
+import { exactAgo } from '@/lib/format';
 import { useNow } from '@/lib/hooks';
+import { useFresh, useStream } from '@/lib/stream';
 import { cx } from './ui';
 
 const NAV = [
@@ -30,7 +30,9 @@ function Logo() {
 
 function DevicePicker({ compact }: { compact?: boolean }) {
   const { link, devices, device, setDeviceId } = useDevice();
-  const now = useNow();
+  const now = useNow(1000);
+  const fresh = useFresh();
+  const { arrivedAt } = useStream();
   return (
     <div className={cx('grid gap-1.5', compact && 'min-w-0')}>
       {!compact && <label htmlFor={compact ? 'device-m' : 'device'} className="text-xs font-semibold text-nav-muted">Device</label>}
@@ -49,9 +51,9 @@ function DevicePicker({ compact }: { compact?: boolean }) {
       </select>
       {!compact && (
         <p className="flex items-center gap-2 text-sm text-nav-muted">
-          <span className={cx('size-2 rounded-full', device?.online ? 'bg-good' : 'bg-nav-muted')} aria-hidden />
-          {link === 'down' ? 'Unknown, no data' : device?.online ? 'Online' : 'Offline'}
-          {link === 'ready' && device?.last_seen && <span>· seen {ago(device.last_seen, now)}</span>}
+          <span className={cx('size-2 rounded-full', fresh ? 'bg-good' : 'bg-nav-muted')} aria-hidden />
+          {link === 'down' ? 'Unknown, no data' : fresh ? 'Online' : 'No contact'}
+          {link === 'ready' && (arrivedAt || device?.last_seen) && <span>· {fresh ? 'sending' : `last reading ${exactAgo(now - (arrivedAt || new Date(device!.last_seen!).getTime()))}`}</span>}
         </p>
       )}
     </div>
@@ -60,9 +62,9 @@ function DevicePicker({ compact }: { compact?: boolean }) {
 
 function LiveBadge() {
   const { link, databaseDown } = useDevice();
-  const socket = useLive();
-  const live = link === 'down' ? 'down' : socket;
-  const text = { live: 'Live updates on', connecting: 'Connecting…', offline: 'Live updates off, refreshing every 30 s', down: databaseDown ? 'No connection to the database' : 'No connection to the backend' }[live];
+  const { mode } = useStream();
+  const live = link === 'down' ? 'down' : mode === 'stream' ? 'live' : mode;
+  const text = { live: 'Live: each reading at once', connecting: 'Connecting…', polling: 'Live stream off, asking every 1 s', down: databaseDown ? 'No connection to the database' : 'No connection to the backend' }[live];
   return (
     <p className="flex items-center gap-2 text-xs text-nav-muted" title={text}>
       <span className="relative flex size-2">
