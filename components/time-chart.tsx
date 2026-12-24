@@ -1,9 +1,12 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, Scatter, Tooltip, XAxis, YAxis } from 'recharts';
 import { day, num, time } from '@/lib/format';
-import { timeTicks, type Point } from '@/lib/series';
+import { thin, timeTicks, type Point } from '@/lib/series';
 import { Key } from './ui';
+
+/** More points than this are thinned to one real reading per slot (a day at one reading per second is 86,400). */
+const MAX_DRAWN = 3000;
 
 /** Axis labels */
 export const TICK = { fill: 'var(--muted)', fontSize: 12 };
@@ -44,11 +47,12 @@ export function useWidth() {
 /** One measure over time: a thin line with gaps where data is missing, and limits as dashed lines. */
 export function TimeChart({ data, name, color, unit, digits = 1, from, to, domain = ['auto', 'auto'], yTicks, thresholds = [], dots, events = [], height = 220, syncId }: Props) {
   const [ref, width] = useWidth();
+  const drawn = useMemo(() => thin(data, MAX_DRAWN), [data]);
   const { ticks, daily } = timeTicks(from, to, Math.max(2, Math.floor(width / 95)));
   return (
     <div ref={ref} style={{ height }} className="w-full">
       {width > 0 && (
-        <ComposedChart width={width} height={height} data={data} syncId={syncId} syncMethod="value" margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+        <ComposedChart width={width} height={height} data={drawn} syncId={syncId} syncMethod="value" margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--grid)" />
           <XAxis dataKey="t" type="number" domain={[from, to]} ticks={ticks} tickFormatter={(t) => (daily ? day(t) : time(t))} tick={TICK} axisLine={{ stroke: 'var(--axis)' }} tickLine={false} allowDataOverflow />
           <YAxis domain={domain} ticks={yTicks} width={44} tick={TICK} tickLine={false} axisLine={false}
