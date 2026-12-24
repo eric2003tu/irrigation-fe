@@ -35,6 +35,14 @@ export function ago(iso: string | number | Date, now = Date.now()) {
   return `${Math.floor(s / 86_400)} d ago`;
 }
 
+/** 4 s ago, 2 min 05 s ago: exact, for texts that change every second. ms: how long ago. */
+export function exactAgo(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s} s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s ago`;
+  return s < 86_400 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min ago` : `${Math.floor(s / 86_400)} d ago`;
+}
+
 export function duration(sec: number) {
   if (sec < 60) return `${Math.round(sec)} s`;
   if (sec < 3600) return `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s`.replace(' 0 s', '');
