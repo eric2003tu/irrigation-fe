@@ -17,9 +17,32 @@ export function toPoints(rows: SeriesPoint[], key: SensorKey, gapMs = Infinity):
 }
 
 export function stats(rows: SeriesPoint[], key: SensorKey) {
-  const v = rows.map((r) => r[key]).filter((x): x is number => x != null);
-  if (!v.length) return { min: null, avg: null, max: null };
-  return { min: Math.min(...v), max: Math.max(...v), avg: v.reduce((a, b) => a + b, 0) / v.length };
+  // A loop: a day at one reading per second is too many arguments for Math.min(...)
+  let min = Infinity, max = -Infinity, sum = 0, n = 0;
+  for (const r of rows) {
+    const v = r[key];
+    if (v == null) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
+    sum += v;
+    n++;
+  }
+  return n ? { min, max, avg: sum / n } : { min: null, avg: null, max: null };
+}
+
+/** At most max points to draw: one real reading per time slot (the newest), and every break in the line. */
+export function thin(points: Point[], max: number) {
+  if (points.length <= max) return points;
+  const t0 = points[0].t, slot = (points[points.length - 1].t - t0) / max || 1;
+  const out: Point[] = [];
+  let last = -1;
+  for (const p of points) {
+    const s = Math.floor((p.t - t0) / slot);
+    if (p.v != null && s === last && out[out.length - 1]?.v != null) out[out.length - 1] = p;
+    else out.push(p);
+    last = p.v == null ? -1 : s;
+  }
+  return out;
 }
 
 /** Download rows as a CSV file that Excel opens. */
