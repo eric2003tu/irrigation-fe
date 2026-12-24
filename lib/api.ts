@@ -4,11 +4,28 @@ export type Source = 'RULE' | 'MANUAL' | 'PREDICTION';
 export type StopReason = 'TARGET_REACHED' | 'MAX_TIME' | 'TANK_EMPTY' | 'SENSOR_FAULT' | 'CANCELLED';
 export type Mode = 'ON' | 'OFF' | 'AUTO';
 
-export type Reading = {
+/** Raw numbers before conversion: ADC counts 0-4095, tenths for the DHT22. null = not sent (older firmware). */
+export type Raws = { tempRaw: number | null; humRaw: number | null; lightRaw: number | null; soilRaw: number | null; tankRaw: number | null };
+
+/** One sample of all sensors: every value has the same time. */
+export type Reading = Raws & {
   id: number; deviceId: string; ts: string;
   tempC: number | null; humPct: number | null; lightLux: number | null; soilPct: number | null; tankPct: number | null;
   pumpOn: boolean; state: State | null; sensorFault: boolean;
 };
+
+export type SensorKind = 'TEMP' | 'HUM' | 'SOIL' | 'LIGHT' | 'TANK';
+
+/** A sensor as the ESP32 lists it: unique id, conversion and the reference values of its calibration. */
+export type SensorInfo = {
+  id: string; kind: SensorKind; name: string; model: string; pin: string; raw_unit: string; unit: string; formula: string;
+  calibration: Record<string, string | number | null> | null; calibrated_at: string | null; updated_at: string;
+  latest: { ts: string; raw: number | null; value: number | null } | null;
+};
+
+type Span = { total: number; first_ts: string | null; last_ts: string | null };
+/** All readings of a device, and those that came with sensor ids and raw numbers. */
+export type Summary = Span & { device_id: string; with_raw: Span };
 
 export type Config = {
   sample_sec: number; max_pump_sec: number; cooldown_min: number;
@@ -40,7 +57,7 @@ export type PumpStatus = {
 
 export type Alert = { id: number; deviceId: string; type: AlertType; message: string; openedAt: string; resolvedAt: string | null };
 
-export type SeriesPoint = Pick<Reading, 'ts' | 'tempC' | 'humPct' | 'lightLux' | 'soilPct' | 'tankPct' | 'sensorFault'>;
+export type SeriesPoint = Pick<Reading, 'ts' | 'tempC' | 'humPct' | 'lightLux' | 'soilPct' | 'tankPct' | 'sensorFault'> & Partial<Raws>;
 type Values = Pick<Reading, 'tempC' | 'humPct' | 'lightLux' | 'soilPct' | 'tankPct'>;
 /** One real reading per step. total, min, avg and max count every reading. */
 export type Series = { step_sec: number; total: number; min: Values; avg: Values; max: Values; points: SeriesPoint[] };
@@ -65,7 +82,7 @@ async function read(res: Response) {
 /** Every request goes through this app's /api, which adds the API key on the server. */
 export const fetcher = (url: string) => fetch(url, { cache: 'no-store' }).then(read);
 
-export async function send<T>(method: 'POST' | 'PATCH', path: string, body: unknown): Promise<T> {
+export async function send<T>(method: 'POST' | 'PATCH' | 'PUT', path: string, body: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return read(res);
 }
