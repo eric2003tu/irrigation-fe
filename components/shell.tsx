@@ -1,5 +1,5 @@
 'use client';
-import { Bell, Droplets, Gauge, LineChart, Settings, Sparkles } from 'lucide-react';
+import { Bell, Cpu, Droplets, Gauge, LineChart, Settings, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useDevice } from '@/lib/device';
@@ -11,6 +11,7 @@ import { cx } from './ui';
 const NAV = [
   { href: '/', label: 'Overview', short: 'Field', icon: Gauge },
   { href: '/history', label: 'History', short: 'History', icon: LineChart },
+  { href: '/sensors', label: 'Sensors', short: 'Sensors', icon: Cpu },
   { href: '/watering', label: 'Watering', short: 'Water', icon: Droplets },
   { href: '/insights', label: 'Insights', short: 'Insights', icon: Sparkles },
   { href: '/alerts', label: 'Alerts', short: 'Alerts', icon: Bell },
@@ -128,7 +129,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </main>
 
       {/* Tab bar on phones and tablets */}
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-6 border-t border-white/10 bg-nav pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-7 border-t border-white/10 bg-nav pb-[env(safe-area-inset-bottom)] lg:hidden">
         {NAV.map(({ href, short, icon: Icon }) => (
           <Link
             key={href}
