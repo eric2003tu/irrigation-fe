@@ -1,10 +1,11 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import useSWR from 'swr';
 import { fetcher, qs, type Alert, type Config, type Correlation, type Irrigation, type Prediction, type PumpStatus, type Reading, type SensorInfo, type Series, type SeriesPoint, type Summary } from './api';
 import { useDevice } from './device';
 import { SENSOR_KEYS, type SensorKey } from './sensors';
 import { stats } from './series';
+import { useRecent } from './stream';
 import { DEFAULT_CONFIG, ZERO_CORRELATION, ZERO_READING, ZERO_STATUS, ZERO_SUMMARY, zeroLine } from './zero';
 
 /** The current time, updated every few seconds, for "2 min ago" texts. */
@@ -44,9 +45,11 @@ function useDeviceData<T>(path: string, params: Record<string, string | number |
 
 // Every hook below always returns something to draw. `live` is false when those are zeros.
 
+/** The newest reading, from the stream: it changes the moment the ESP32 sends. */
 export function useLatest() {
-  const data = useDeviceData<Reading>('readings/latest');
-  return { reading: data ?? ZERO_READING, live: !!data };
+  const recent = useRecent();
+  const newest = recent[recent.length - 1];
+  return { reading: newest ?? ZERO_READING, live: !!newest };
 }
 
 export const usePumpStatus = () => useDeviceData<PumpStatus>('pump/status') ?? ZERO_STATUS;
@@ -70,7 +73,8 @@ const day = new Map<string, Reading[]>();
 async function loadDay(url: string) {
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
   const known = day.get(url);
-  const newestId = Math.max(0, ...(known ?? []).map((r) => r.id));
+  let newestId = 0; // a loop: 86,400 readings a day are too many arguments for Math.max
+  for (const r of known ?? []) if (r.id > newestId) newestId = r.id;
   const fresh: Reading[] = known?.length
     ? await fetcher(`${url}&${qs({ from: since, after_id: newestId, limit: 20_000 })}`)
     : await allSince(url, since);
@@ -84,31 +88,34 @@ type Stats = Record<SensorKey, { min: number | null; avg: number | null; max: nu
 
 /**
  * What the charts draw. Nothing here is averaged or rounded: for 24 hours it is every reading, for longer
- * periods one real reading per step. Low, average and high always count every reading.
+ * periods (or with all = false) one real reading per step. Low, average and high always count every reading.
+ * The result stays the same object until new data comes, so memoized charts do not draw again for nothing.
  */
-export function useHistory(range: RangeId, points = 300) {
+export function useHistory(range: RangeId, points = 300, all = true) {
   const { link, deviceId } = useDevice();
   const { sample_sec } = useConfig();
   const from = useFrom(range);
   const ready = link === 'ready' && deviceId;
-  const isDay = range === '24h';
-  const all = useSWR<Reading[]>(ready && isDay ? `/api/readings?${qs({ device_id: deviceId })}` : null, loadDay).data;
+  const isDay = range === '24h' && all;
+  const day = useSWR<Reading[]>(ready && isDay ? `/api/readings?${qs({ device_id: deviceId })}` : null, loadDay).data;
   const series = useSWR<Series>(ready && !isDay ? `/api/readings/series?${qs({ device_id: deviceId, from, points })}` : null).data;
-  // While another period loads, the picture of the previous one stays
-  const every = ready && (isDay || !series) ? all?.filter((r) => !isDay || r.ts >= from) : undefined;
-  const steps = ready && !every ? series : undefined;
 
-  const rows: SeriesPoint[] | undefined = every ?? steps?.points;
-  const shown = rows ?? zeroLine(from);
-  return {
-    from,
-    rows: shown,
-    live: !!rows,
-    total: steps?.total ?? every?.length ?? 0,
-    step_sec: steps?.step_sec ?? 0,
-    gapMs: every ? Math.max(3 * sample_sec, 180) * 1000 : Infinity, // the steps already hold their own gaps
-    stats: Object.fromEntries(SENSOR_KEYS.map((k) => [k, steps ? { min: steps.min[k], avg: steps.avg[k], max: steps.max[k] } : stats(shown, k)])) as Stats,
-  };
+  return useMemo(() => {
+    // While another period loads, the picture of the previous one stays
+    const every = ready && (isDay || !series) ? day?.filter((r) => !isDay || r.ts >= from) : undefined;
+    const steps = ready && !every ? series : undefined;
+    const rows: SeriesPoint[] | undefined = every ?? steps?.points;
+    const shown = rows ?? zeroLine(from);
+    return {
+      from,
+      rows: shown,
+      live: !!rows,
+      total: steps?.total ?? every?.length ?? 0,
+      step_sec: steps?.step_sec ?? 0,
+      gapMs: every ? Math.max(3 * sample_sec, 180) * 1000 : Infinity, // the steps already hold their own gaps
+      stats: Object.fromEntries(SENSOR_KEYS.map((k) => [k, steps ? { min: steps.min[k], avg: steps.avg[k], max: steps.max[k] } : stats(shown, k)])) as Stats,
+    };
+  }, [ready, isDay, day, series, from, sample_sec]);
 }
 export type History = ReturnType<typeof useHistory>;
 
