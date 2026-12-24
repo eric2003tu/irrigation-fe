@@ -23,8 +23,8 @@ const Context = createContext<DeviceContext | null>(null);
 const KEY = 'device';
 
 export function DeviceProvider({ children }: { children: React.ReactNode }) {
+  // Asked again by the stream (every 15 s, and at once when a reading does not come), no timer of its own
   const { data, error } = useSWR<Device[], ApiError>('/api/devices', {
-    refreshInterval: 15_000, // also how a lost backend is noticed when live updates are blocked
     onErrorRetry: (_e, _key, _config, revalidate, { retryCount }) => setTimeout(() => revalidate({ retryCount }), 4000),
   });
   const [chosen, setChosen] = useState<string>();
