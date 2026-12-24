@@ -1,6 +1,6 @@
 'use client';
 import { Minus, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { memo, type ReactNode } from 'react';
 import { num } from '@/lib/format';
 import type { Point } from '@/lib/series';
 import { Sparkline } from './time-chart';
@@ -13,24 +13,26 @@ type Props = {
   value: ReactNode;
   unit?: string;
   status?: { level: Level; text: string };
-  /** Last 24 hours. Adds the trend line and the change over the last hour. */
+  /** The last minutes. Adds the trend line and the change from its first to its last value. */
   points?: Point[];
   digits?: number;
   footer?: ReactNode;
 };
 
-/** Change since one hour before the last point, or null when there is nothing to compare. */
-function lastHour(points: Point[]) {
+/** Change from the first to the last value of the line, and the time between them; null with nothing to compare. */
+function trend(points: Point[]) {
   const known = points.filter((p): p is { t: number; v: number } => p.v != null);
-  const last = known.at(-1);
-  if (!last || last !== points.at(-1)) return null; // no value right now
-  const before = known.findLast((p) => p.t <= last.t - 3600_000);
-  return before && last.t - before.t < 2 * 3600_000 ? last.v - before.v : null;
+  const first = known[0], last = known.at(-1);
+  if (!first || !last || last !== points.at(-1) || last.t - first.t < 20_000) return null; // no value now, or too short
+  return { change: last.v - first.v, sec: (last.t - first.t) / 1000 };
 }
 
-/** One number from the field, always the same size with or without data. */
-export function StatCard({ icon: Icon, color, label, value, unit, status, points, digits = 0, footer }: Props) {
-  const change = points ? lastHour(points) : null;
+const span = (sec: number) => (sec < 90 ? `${Math.round(sec)} s` : `${Math.round(sec / 60)} min`);
+
+/** One number from the field, always the same size with or without data. Draws again only when its values change. */
+export const StatCard = memo(function StatCard({ icon: Icon, color, label, value, unit, status, points, digits = 0, footer }: Props) {
+  const t = points ? trend(points) : null;
+  const change = t?.change ?? null;
   const flat = change == null || Math.abs(change) < 0.5 * 10 ** -digits;
   const Trend = flat ? Minus : change > 0 ? TrendingUp : TrendingDown;
   return (
@@ -56,11 +58,11 @@ export function StatCard({ icon: Icon, color, label, value, unit, status, points
           <div className="mt-2"><Sparkline data={points} color={color} /></div>
           <p className="mt-1 flex items-center gap-1.5 text-[13px] text-muted tnum">
             <Trend className="size-3.5" aria-hidden />
-            {change == null ? 'No trend yet' : `${flat ? 'Steady' : `${change > 0 ? '+' : '−'}${num(Math.abs(change), digits)} ${unit}`} in 1 h`}
+            {change == null ? 'No trend yet' : `${flat ? 'Steady' : `${change > 0 ? '+' : '−'}${num(Math.abs(change), digits)} ${unit}`} in ${span(t!.sec)}`}
           </p>
         </>
       )}
       {footer && <p className="mt-auto pt-2 text-[13px] text-muted">{footer}</p>}
     </section>
   );
-}
+});
