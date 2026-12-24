@@ -1,11 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
 import useSWR from 'swr';
-import { fetcher, qs, type Alert, type Config, type Correlation, type Irrigation, type Prediction, type PumpStatus, type Reading, type Series, type SeriesPoint } from './api';
+import { fetcher, qs, type Alert, type Config, type Correlation, type Irrigation, type Prediction, type PumpStatus, type Reading, type SensorInfo, type Series, type SeriesPoint, type Summary } from './api';
 import { useDevice } from './device';
 import { SENSOR_KEYS, type SensorKey } from './sensors';
 import { stats } from './series';
-import { DEFAULT_CONFIG, ZERO_CORRELATION, ZERO_READING, ZERO_STATUS, zeroLine } from './zero';
+import { DEFAULT_CONFIG, ZERO_CORRELATION, ZERO_READING, ZERO_STATUS, ZERO_SUMMARY, zeroLine } from './zero';
 
 /** The current time, updated every few seconds, for "2 min ago" texts. */
 export function useNow(everyMs = 10_000) {
@@ -51,12 +51,29 @@ export function useLatest() {
 
 export const usePumpStatus = () => useDeviceData<PumpStatus>('pump/status') ?? ZERO_STATUS;
 
+/** Every reading from a time on, in parts (one reading every 2 s is 43,200 a day). url: /api/readings?device_id=... */
+async function allSince(url: string, from: string, until?: string) {
+  const part = 10_000;
+  const byId = new Map<number, Reading>();
+  for (let to = until; ;) {
+    const rows: Reading[] = await fetcher(`${url}&${qs({ from, to, limit: part })}`);
+    const before = byId.size;
+    for (const r of rows) byId.set(r.id, r);
+    if (rows.length < part || byId.size === before) break;
+    to = rows[0].ts; // rows with the same time come again and replace themselves
+  }
+  return [...byId.values()].sort((a, b) => a.ts.localeCompare(b.ts));
+}
+
 /** Every reading of the last 24 hours. Each one is loaded once, after that only the new ones. */
 const day = new Map<string, Reading[]>();
 async function loadDay(url: string) {
   const since = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const newestId = Math.max(0, ...(day.get(url) ?? []).map((r) => r.id));
-  const fresh: Reading[] = await fetcher(`${url}&${qs({ from: since, after_id: newestId, limit: 20_000 })}`);
+  const known = day.get(url);
+  const newestId = Math.max(0, ...(known ?? []).map((r) => r.id));
+  const fresh: Reading[] = known?.length
+    ? await fetcher(`${url}&${qs({ from: since, after_id: newestId, limit: 20_000 })}`)
+    : await allSince(url, since);
   const byId = new Map([...(day.get(url) ?? []), ...fresh].map((r) => [r.id, r]));
   const rows = [...byId.values()].filter((r) => r.ts >= since).sort((a, b) => a.ts.localeCompare(b.ts));
   day.set(url, rows);
@@ -101,17 +118,35 @@ export function useReadings(from: string, limit: number) {
 }
 
 /** Every reading of a period, in parts, for a download. */
-export async function loadReadings(deviceId: string, from: string) {
-  const part = 10_000;
-  const byId = new Map<number, Reading>();
-  for (let to: string | undefined; ;) {
-    const rows: Reading[] = await fetcher(`/api/readings?${qs({ device_id: deviceId, from, to, limit: part })}`);
-    const before = byId.size;
-    for (const r of rows) byId.set(r.id, r);
-    if (rows.length < part || byId.size === before) break;
-    to = rows[0].ts; // rows with the same time come again and replace themselves
-  }
-  return [...byId.values()].sort((a, b) => a.ts.localeCompare(b.ts));
+export const loadReadings = (deviceId: string, from: string, to?: string) => allSince(`/api/readings?${qs({ device_id: deviceId })}`, from, to);
+
+/**
+ * The readings of a zoomed part of the chart. Up to 3 hours: every reading (stepSec 0). Longer: one real reading
+ * per step. undefined = not zoomed, or not loaded yet.
+ */
+export function useWindow(window: [number, number] | null, points = 600) {
+  const { link, deviceId } = useDevice();
+  const short = window && window[1] - window[0] <= 3 * 3600_000;
+  const span = window && { device_id: deviceId!, from: new Date(window[0]).toISOString(), to: new Date(window[1]).toISOString() };
+  const key = link === 'ready' && deviceId && span ? (short ? `/api/readings?${qs({ ...span, limit: 6000 })}` : `/api/readings/series?${qs({ ...span, points })}`) : null;
+  const { data } = useSWR<Reading[] | Series>(key);
+  if (!key || !data) return undefined;
+  return Array.isArray(data) ? { rows: data as SeriesPoint[], stepSec: 0 } : { rows: data.points, stepSec: data.step_sec };
+}
+
+/**
+ * The sensors as the ESP32 listed them (ids, formulas, calibration). [] = not listed yet.
+ * Like the settings, the last known list stays without the backend; the measured numbers do not.
+ */
+export function useSensors() {
+  const { deviceId } = useDevice();
+  return useSWR<SensorInfo[]>(deviceId ? `/api/devices/${encodeURIComponent(deviceId)}/sensors` : null).data;
+}
+
+/** How many readings are stored, and how many came with sensor ids and raw numbers. */
+export function useSummary() {
+  const data = useDeviceData<Summary>('readings/summary');
+  return { summary: data ?? ZERO_SUMMARY, live: !!data };
 }
 
 const NONE: never[] = [];
