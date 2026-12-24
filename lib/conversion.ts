@@ -40,9 +40,13 @@ export type Model = {
 };
 
 type Cal = NonNullable<SensorInfo['calibration']>;
-const get = (cal: Cal, key: string) => {
-  const v = cal[key];
-  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+/** The first of the names that holds a number: firmware v9 writes raw_dry, B and offset, older lists dry_raw, b and offset_c. */
+const get = (cal: Cal, ...keys: string[]) => {
+  for (const key of keys) {
+    const v = cal[key];
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+  }
+  return null;
 };
 
 const ADC_MAX = 4095, VREF = 3.3, R_FIXED = 10_000;
@@ -161,23 +165,23 @@ export function modelOf(k: SensorKey, info?: SensorInfo): Model | null {
   if (!cal) return null;
   switch (k) {
     case 'soilPct': {
-      const dry = get(cal, 'dry_raw'), wet = get(cal, 'wet_raw');
+      const dry = get(cal, 'dry_raw', 'raw_dry'), wet = get(cal, 'wet_raw', 'raw_wet');
       return dry == null || wet == null ? null : twoPoint(dry, wet, 1, ['Dry air', 'Water']);
     }
     case 'tankPct': {
-      const empty = get(cal, 'empty_raw'), full = get(cal, 'full_raw');
+      const empty = get(cal, 'empty_raw', 'raw_empty'), full = get(cal, 'full_raw', 'raw_full');
       return empty == null || full == null ? null : twoPoint(empty, full, 0, ['Dry', 'In water']);
     }
     case 'lightLux': {
-      const m = get(cal, 'm'), b = get(cal, 'b');
+      const m = get(cal, 'm'), b = get(cal, 'b', 'B');
       return m == null || b == null || m === 0 ? null : ldr(m, b, get(cal, 'reference_lux'), get(cal, 'raw_at_reference'));
     }
     case 'tempC': {
-      const off = get(cal, 'offset_c');
+      const off = get(cal, 'offset_c', 'offset');
       return off == null ? null : offset(off, '°C', get(cal, 'reference_c'), get(cal, 'sensor_c'), 'Thermometer');
     }
     case 'humPct': {
-      const off = get(cal, 'offset_pct');
+      const off = get(cal, 'offset_pct', 'offset');
       return off == null ? null : offset(off, '%', get(cal, 'reference_pct'), get(cal, 'sensor_pct'), 'Hygrometer');
     }
   }
