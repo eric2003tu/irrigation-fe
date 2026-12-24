@@ -7,8 +7,8 @@ const API = (process.env.API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
  * would use up a pending ON, and the API key must not let a browser act as the ESP32.
  */
 const ALLOWED: [string, RegExp][] = [
-  ['GET', /^(health|devices|alerts|irrigations|predictions|readings|readings\/latest|readings\/series|stats\/correlation|pump\/status)$/],
-  ['GET', /^devices\/[^/]+\/config$/],
+  ['GET', /^(health|devices|alerts|irrigations|predictions|readings|readings\/latest|readings\/series|readings\/summary|stats\/correlation|pump\/status)$/],
+  ['GET', /^devices\/[^/]+\/(config|sensors)$/],
   ['PATCH', /^devices\/[^/]+\/config$/],
   ['POST', /^pump$/],
 ];
