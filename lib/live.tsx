@@ -36,7 +36,7 @@ export function LiveProvider({ children }: { children: React.ReactNode }) {
     });
     socket.on('connect_error', () => setStatus('offline'));
     const onEvent = (e: { deviceId?: string; device_id?: string }) => refresh(e?.deviceId ?? e?.device_id);
-    for (const name of ['reading', 'command', 'irrigation', 'alert', 'config']) socket.on(name, onEvent);
+    for (const name of ['reading', 'command', 'irrigation', 'alert', 'config', 'sensors']) socket.on(name, onEvent);
     return () => {
       socket.disconnect();
     };
