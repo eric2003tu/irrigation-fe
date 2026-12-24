@@ -1,4 +1,4 @@
-import type { Config, Correlation, PumpStatus, Reading, SeriesPoint } from './api';
+import type { Config, Correlation, PumpStatus, Reading, SeriesPoint, Summary } from './api';
 
 /**
  * What every page shows when there is no data: the backend is down, no ESP32 has reported, or the first load
@@ -6,13 +6,15 @@ import type { Config, Correlation, PumpStatus, Reading, SeriesPoint } from './ap
  */
 export const ZERO_READING: Reading = {
   id: 0, deviceId: '', ts: new Date(0).toISOString(), tempC: 0, humPct: 0, lightLux: 0, soilPct: 0, tankPct: 0,
-  pumpOn: false, state: null, sensorFault: false,
+  tempRaw: 0, humRaw: 0, lightRaw: 0, soilRaw: 0, tankRaw: 0, pumpOn: false, state: null, sensorFault: false,
 };
 
 export const ZERO_STATUS: PumpStatus = {
   device_id: '', online: false, active_command: null, mode: 'AUTO', last_reported_pump_on: false, last_state: null,
   last_reading_at: null, last_irrigation: null,
 };
+
+export const ZERO_SUMMARY: Summary = { device_id: '', total: 0, first_ts: null, last_ts: null, with_raw: { total: 0, first_ts: null, last_ts: null } };
 
 /** A flat line at 0 over the whole period. */
 export function zeroLine(from: string): SeriesPoint[] {
